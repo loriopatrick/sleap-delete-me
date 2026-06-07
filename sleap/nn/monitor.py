@@ -13,6 +13,10 @@ from PySide2 import QtCore, QtWidgets, QtGui, QtCharts
 logger = logging.getLogger(__name__)
 
 
+def _endpoint_to_str(endpoint):
+    return endpoint.decode() if isinstance(endpoint, bytes) else endpoint
+
+
 class LossViewer(QtWidgets.QMainWindow):
     """Qt window for showing in-progress training metrics sent over ZMQ."""
 
@@ -23,10 +27,14 @@ class LossViewer(QtWidgets.QMainWindow):
         zmq_context: Optional[zmq.Context] = None,
         show_controller=True,
         parent=None,
+        zmq_host: str = "tcp://127.0.0.1",
     ):
         super(LossViewer, self).__init__(parent)
 
         self.show_controller = show_controller
+        self.zmq_host = zmq_host
+        self.progress_address = None
+        self.controller_address = None
         self.stop_button = None
 
         self.redraw_batch_interval = 40
@@ -47,14 +55,19 @@ class LossViewer(QtWidgets.QMainWindow):
     def unbind(self):
         # close the zmq socket
         if self.sub is not None:
-            self.sub.unbind(self.sub.LAST_ENDPOINT)
+            url = _endpoint_to_str(self.sub.LAST_ENDPOINT)
+            if url:
+                self.sub.unbind(url)
             self.sub.close()
             self.sub = None
+            self.progress_address = None
         if self.zmq_ctrl is not None:
-            url = self.zmq_ctrl.LAST_ENDPOINT
-            self.zmq_ctrl.unbind(url)
+            url = _endpoint_to_str(self.zmq_ctrl.LAST_ENDPOINT)
+            if url:
+                self.zmq_ctrl.unbind(url)
             self.zmq_ctrl.close()
             self.zmq_ctrl = None
+            self.controller_address = None
         # if we started out own zmq context, terminate it
         if not self.ctx_given and self.ctx is not None:
             self.ctx.term()
@@ -228,13 +241,15 @@ class LossViewer(QtWidgets.QMainWindow):
         # Progress monitoring, SUBSCRIBER
         self.sub = self.ctx.socket(zmq.SUB)
         self.sub.subscribe("")
-        self.sub.bind("tcp://127.0.0.1:9001")
+        progress_port = self.sub.bind_to_random_port(self.zmq_host)
+        self.progress_address = f"{self.zmq_host}:{progress_port}"
 
         # Controller, PUBLISHER
         self.zmq_ctrl = None
         if self.show_controller:
             self.zmq_ctrl = self.ctx.socket(zmq.PUB)
-            self.zmq_ctrl.bind("tcp://127.0.0.1:9000")
+            controller_port = self.zmq_ctrl.bind_to_random_port(self.zmq_host)
+            self.controller_address = f"{self.zmq_host}:{controller_port}"
 
         # Set timer to poll for messages
         self.timer = QtCore.QTimer()

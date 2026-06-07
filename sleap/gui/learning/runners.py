@@ -422,6 +422,11 @@ def run_gui_training(
             job = config_info.config
             model_type = config_info.head_name
 
+            if gui:
+                job.outputs.zmq.publish_address = win.progress_address
+                if win.controller_address is not None:
+                    job.outputs.zmq.controller_address = win.controller_address
+
             # We'll pass along the list of paths we actually used for loading
             # the videos so that we don't have to rely on the paths currently
             # saved in the labels file for finding videos.
